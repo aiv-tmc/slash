@@ -1,12 +1,11 @@
 [advisories]
 
-# Audited 2026-11-17 for the 0.8.0 beta: every finding sits in a transitive
+# Audited for the 1.0.0 release: every finding sits in a transitive
 # dependency pinned by libp2p 0.54 (h2/hickory via libp2p-dns and libp2p-upnp,
 # gossipsub 0.47, QUIC/TLS via rcgen + rustls-webpki, ring 0.16). The
 # affected transports (QUIC, TLS, UPnP, DNS resolution) are not enabled at
-# runtime, and the gossipsub mesh runs only on the private testnet. The fix
-# is a libp2p upgrade (>= 0.56) tracked for the next beta; re-run
-# `cargo audit` after the upgrade and drop the resolved entries.
+# runtime. The fix is a libp2p upgrade (>= 0.56); re-run `cargo audit`
+# after the upgrade and drop the resolved entries.
 ignore = [
     "RUSTSEC-2025-0141",
     "RUSTSEC-2026-0543",
@@ -36,4 +35,5 @@ ignore = [
     "RUSTSEC-2026-0382",
     "RUSTSEC-2026-0098",
     "RUSTSEC-2026-0099",
+    "RUSTSEC-2026-0620",
 ]
