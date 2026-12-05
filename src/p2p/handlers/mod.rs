@@ -51,7 +51,25 @@ impl Node {
             SwarmEvent::ConnectionEstablished {
                 peer_id, endpoint, ..
             } => {
+                self.clear_dial_backoff(&peer_id);
+                if let libp2p::core::ConnectedPoint::Dialer { address, .. } = &endpoint {
+                    self.pending_dials.remove(address);
+                }
                 self.on_connection_established(peer_id, endpoint);
+                Ok(())
+            }
+            SwarmEvent::OutgoingConnectionError { error, .. } => {
+                // A refused or timed-out dial is logged and backed off so
+                // the retry pass in dial_bootstrap picks the address up
+                // again; the swarm carries no peer identity here, so the
+                // bookkeeping keys on the addresses inside the error.
+                eprintln!("[p2p] outgoing connection failed: {error}");
+                if let libp2p::swarm::DialError::Transport(details) = &error {
+                    for (addr, _) in details {
+                        self.pending_dials.remove(addr);
+                        self.schedule_dial_retry(addr);
+                    }
+                }
                 Ok(())
             }
             _ => Ok(()),

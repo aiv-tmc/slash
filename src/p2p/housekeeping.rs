@@ -21,6 +21,9 @@ impl Node {
     pub(super) async fn housekeeping(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         self.maintain();
+        // Retry due bootstrap dials; the backoff state inside
+        // dial_bootstrap keeps failed addresses quiet between attempts.
+        self.dial_bootstrap();
         let peers: Vec<PeerId> = self.swarm.connected_peers().cloned().collect();
         if peers.is_empty() {
             return;

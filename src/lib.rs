@@ -71,7 +71,41 @@ static CHAIN_CACHE: OnceLock<RwLock<CachedChain>> = OnceLock::new();
 /// periodic tick. RPC submissions land here; the network layer validates
 /// and gossips them. The capacity is double the mempool cap so bursts
 /// between ticks are smoothed without unbounded growth.
-static PENDING_TXS: OnceLock<Mutex<Vec<chain::Tx>>> = OnceLock::new();
+static PENDING_TXS: OnceLock<Mutex<PendingBuffer>> = OnceLock::new();
+
+/// The RPC-facing pending-transaction queue. The vector preserves
+/// submission order for the periodic drain, and the id set answers
+/// duplicate-submission checks in constant time: without it, every
+/// submission would re-hash every queued transaction, turning a replay
+/// flood into quadratic hashing work on the RPC hot path.
+#[derive(Default)]
+struct PendingBuffer {
+    txs: Vec<chain::Tx>,
+    ids: std::collections::HashSet<Vec<u8>>,
+}
+
+impl PendingBuffer {
+    fn len(&self) -> usize {
+        self.txs.len()
+    }
+
+    fn push(&mut self, tx: chain::Tx, id: Vec<u8>) -> bool {
+        if self.ids.contains(&id) {
+            return true;
+        }
+        if self.txs.len() >= PENDING_CAP {
+            return false;
+        }
+        self.ids.insert(id);
+        self.txs.push(tx);
+        true
+    }
+
+    fn drain(&mut self) -> Vec<chain::Tx> {
+        self.ids.clear();
+        std::mem::take(&mut self.txs)
+    }
+}
 
 /// Read the manifest's metadata stamp: file length and modification time.
 /// This is the only disk touch on the hot path of [`cached_load`], so a
@@ -100,27 +134,27 @@ fn decode_key(s: &str) -> anyhow::Result<[u8; 32]> {
 /// periodic tick, so the bound only smooths bursts between ticks.
 const PENDING_CAP: usize = crate::p2p::MEMPOOL_CAP * 2;
 
-/// Submit a transaction into the global pending buffer. Returns false when
-/// the buffer is full, so a submission flood cannot grow the queue without
-/// bound and the caller can surface a structured rejection instead of a
-/// silent drop. The P2P node drains this buffer periodically and runs full
-/// mempool validation before broadcasting.
+/// Submit a transaction into the global pending buffer. Returns false only
+/// when the buffer is full, so a submission flood cannot grow the queue
+/// without bound and the caller can surface a structured rejection instead of
+/// a silent drop. A transaction whose id already sits in the buffer is
+/// reported as accepted without a second copy, so replayed submissions
+/// cannot exhaust the capacity either. The P2P node drains this buffer
+/// periodically and runs full mempool validation before broadcasting.
 pub fn submit_pending_tx(tx: chain::Tx) -> bool {
-    let buf = PENDING_TXS.get_or_init(|| Mutex::new(Vec::new()));
+    let id = p2p::tx_id(&tx);
+    let buf = PENDING_TXS.get_or_init(|| Mutex::new(PendingBuffer::default()));
     match buf.lock() {
-        Ok(mut guard) if guard.len() < PENDING_CAP => {
-            guard.push(tx);
-            true
-        }
-        _ => false,
+        Ok(mut guard) => guard.push(tx, id),
+        Err(_) => false,
     }
 }
 
 /// Remove and return all currently pending transactions.
 pub fn drain_pending_txs() -> Vec<chain::Tx> {
-    let buf = PENDING_TXS.get_or_init(|| Mutex::new(Vec::new()));
+    let buf = PENDING_TXS.get_or_init(|| Mutex::new(PendingBuffer::default()));
     if let Ok(mut guard) = buf.lock() {
-        std::mem::take(&mut *guard)
+        guard.drain()
     } else {
         Vec::new()
     }
@@ -195,4 +229,47 @@ pub fn save(chain: &chain::Chain) {
 /// fall back to the latest snapshot and replay pruned blocks.
 pub fn load() -> chain::Chain {
     load::load_pruned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn submit_pending_tx_dedups_by_tx_id_and_enforces_cap() {
+        let tx = chain::Tx {
+            from: [9u8; 32],
+            inputs: vec![(0, 64)],
+            outputs: vec![chain::Output {
+                start: 0,
+                end: 64,
+                to: [8u8; 32],
+                lock: None,
+            }],
+            sig: vec![1u8; 64],
+            scheme: 0,
+            memo: None,
+        };
+        assert!(submit_pending_tx(tx.clone()), "first submission accepted");
+        assert!(
+            submit_pending_tx(tx.clone()),
+            "an identical replay is reported as accepted without a second copy"
+        );
+        let buf = PENDING_TXS.get().expect("initialized").lock().unwrap();
+        assert_eq!(
+            buf.len(),
+            1,
+            "the replay must not duplicate the buffer entry"
+        );
+        drop(buf);
+        drain_pending_txs();
+
+        for i in 0..PENDING_CAP + 8 {
+            let mut t = tx.clone();
+            t.memo = Some(vec![b'm', (i & 0xff) as u8, ((i >> 8) & 0xff) as u8]);
+            submit_pending_tx(t);
+        }
+        let buf = PENDING_TXS.get().expect("initialized").lock().unwrap();
+        assert!(buf.len() <= PENDING_CAP, "the cap bounds the buffer");
+    }
 }

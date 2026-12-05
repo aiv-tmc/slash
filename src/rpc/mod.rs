@@ -26,6 +26,20 @@
 
 mod handlers;
 
+/// Validate the RPC bind configuration before the node spends resources on
+/// the rest of startup. An external control socket without a token is a
+/// remote shutdown vector, so the configuration is rejected outright
+/// rather than leaving a half-started node that silently runs p2p-only.
+pub fn validate_rpc_binding(external: bool, token: Option<&str>) -> Result<(), String> {
+    if external && token.is_none() {
+        return Err(
+            "--rpc-external requires --rpc-token: an unauthenticated external control socket is a remote shutdown vector"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 use axum::extract::{ConnectInfo, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -161,6 +175,14 @@ impl RpcError {
     /// A control method refused a caller that did not present the
     /// configured token on a socket that accepts non-loopback
     /// connections. The call never reaches the command channel.
+    fn server_error(code: i64, message: &str) -> Self {
+        Self {
+            code,
+            message: message.to_string(),
+            data: None,
+        }
+    }
+
     fn unauthorized(message: &str) -> Self {
         Self {
             code: -32001,
@@ -363,4 +385,17 @@ fn token_matches(presented: &str, expected: &str) -> bool {
         acc |= (a ^ b) as usize;
     }
     acc == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_rpc_binding;
+
+    #[test]
+    fn validate_rpc_binding_rejects_external_without_token() {
+        assert!(validate_rpc_binding(true, None).is_err());
+        assert!(validate_rpc_binding(true, Some("secret")).is_ok());
+        assert!(validate_rpc_binding(false, None).is_ok());
+        assert!(validate_rpc_binding(false, Some("secret")).is_ok());
+    }
 }

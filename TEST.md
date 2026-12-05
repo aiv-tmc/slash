@@ -114,7 +114,7 @@
 | Rounding max(total_out*bps/10000, 1) | `state.rs::State::tx` | `dev_fee_tests::dev_fee_rounding_pins_minimum_one_cell` | Covered |
 | Treasury and pairing exempt | `state.rs::State::tx` | `dev_fee_tests::treasury_and_pairing_paths_exempt_from_dev_fee` | Covered |
 | Dev-fund spend cap one per block | `chain.rs::Chain::execute_block_txs` | `dev_fee_tests::dev_fund_spends_capped_at_one_per_block` | Covered |
-| DAO ops ride memo, apply after transfer | `dao.rs::DaoState::apply_op`; `chain.rs` | `dao_tests.rs::memo_submit_and_vote_flow_through_blocks` | Covered |
+| DAO ops ride memo, apply after transfer; governance payloads on ordinary transfers are admitted by design and gated by snapshot weight in `apply_op`, not rejected | `dao.rs::DaoState::apply_op`; `chain.rs` | `dao_tests.rs::memo_submit_and_vote_flow_through_blocks` | Covered |
 | Snapshot-pinned voting weight (both lock maps) | `dao.rs::locked_weight`, `weight_holds` | `dao_tests.rs::vote_weight_uses_snapshot_not_current_height` | Covered |
 | Quorum denominator captured at submission | `dao.rs::DaoState::submit` | `dao_tests.rs::proposal_lifecycle_submit_vote_close_execute` | Specified |
 | One vote per address | `dao.rs::DaoState::vote` | `dao_tests.rs::proposal_lifecycle_submit_vote_close_execute` | Covered |
@@ -174,7 +174,18 @@
 | Mining template validates through the nonce-independent gate before grinding | `chain/validation/block.rs::Chain::validate_block_template`; `chain/execution/mod.rs::Chain::execute_block_template` | `mining_template.rs::mining_template_validates_before_the_nonce_exists` | Covered |
 | Node genesis anchor round-trips the balance cache through save and load | `load.rs::load_pruned` (snapshot fallback anchor) | `node_genesis_persistence.rs::genesis_manifest_round_trips_the_balance_cache` | Covered |
 
-## 8. Test infrastructure
+## 8. Operational hardening (private-beta adversarial audit)
+
+| Rule | Implementation | Test | Status |
+|---|---|---|---|
+| Failed bootstrap dials are logged and retried with exponential backoff capped at one hour | `p2p/node.rs::Node::dial_bootstrap`, `Node::schedule_dial_retry`; wired into `p2p/housekeeping.rs` and `SwarmEvent::OutgoingConnectionError` | `p2p/tests/net.rs::dial_backoff_doubles_and_caps` | Covered |
+| A burst of queued `Mine` commands collapses into the single produced block; non-Mine commands are deferred, never dropped | `p2p/node.rs::drain_mine_burst`, `Node::handle_command`, `Node::deferred_cmd` | `p2p/tests/net.rs::drain_mine_burst_collapses_mine_and_defers_shutdown` | Covered |
+| Bootstrap addresses with a `/p2p/` component must carry an Ed25519 identity multihash; identity-less addresses pass | `p2p/util.rs::bootstrap_addr_valid`, `p2p/util.rs::peer_id_is_ed25519_identity`; gate in `p2p/node.rs::Node::add_known_addr` | `p2p/tests/net.rs::bootstrap_addr_valid_*` | Covered |
+| `--rpc-external` without `--rpc-token` refuses startup at configuration time | `rpc/mod.rs::validate_rpc_binding`; enforced in `main.rs` | `rpc/mod.rs::tests::validate_rpc_binding_rejects_external_without_token` | Covered |
+| The RPC pending buffer dedups by transaction id and enforces `PENDING_CAP`; a full buffer surfaces a structured RPC error | `lib.rs::submit_pending_tx`, `rpc/handlers.rs::handle_send_raw_tx` | `lib.rs::tests::submit_pending_tx_dedups_by_tx_id_and_enforces_cap` | Covered |
+| The live mining template sweeps every unlocked fee-vault cell into claims through the production sweep | `p2p/mod.rs::build_fee_claims`, `p2p/mine.rs::Node::mine` | `chain_tests/fee_sweep_mine_path.rs::mine_template_sweeps_fee_vault_into_claims` | Covered |
+
+## 9. Test infrastructure
 
 | Rule | Implementation | Test | Status |
 |---|---|---|---|
@@ -188,4 +199,5 @@
 - Every bug fix enters with its regression test named.
 - Rows are never deleted; closed items move to the appendix with the closing change named.
 - CPU-heavy consensus walks (full retarget interval, history-window growth, lock-expiry walks) live in the `slow_chain_tests` integration target and run with limited test threads; the matrix names the target for every row they cover.
+- `slow_chain_tests`, `soak_invariants_tests`, and `soak_network_tests` are part of the standard `just test` gate (not a separate opt-in recipe); skipping them would leave the rows they cover untested in CI.
 - Long-running drivers (soak suites, stress harnesses) report progress through `Watchdog::beat` at least once per operation; any new long-running driver must do the same.

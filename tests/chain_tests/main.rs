@@ -15,6 +15,7 @@ pub use slash::chain;
 pub use slash::chain::Chain;
 pub use slash::test_fixtures::*;
 
+mod fee_sweep_mine_path;
 mod fees;
 mod forks;
 mod forks_conflicting;

@@ -102,8 +102,11 @@ pub(super) async fn handle_send_raw_tx(params: &Value) -> Result<Value, RpcError
         return Err(RpcError::invalid_tx("consensus validation failed"));
     }
     let txid = crate::p2p::tx_id(&tx);
-    if let Some(mut pending) = crate::PENDING_TXS.get().and_then(|buf| buf.lock().ok()) {
-        pending.push(tx);
+    if !crate::submit_pending_tx(tx) {
+        return Err(RpcError::server_error(
+            -32005,
+            "transaction buffer is full; retry after the next block",
+        ));
     }
     Ok(json!(hex::encode(txid)))
 }
@@ -164,6 +167,7 @@ pub(super) async fn handle_get_mempool(_params: &Value) -> Result<Value, RpcErro
         .and_then(|buf| buf.lock().ok())
         .map(|pending| {
             pending
+                .txs
                 .iter()
                 .filter_map(|tx| bincode::serialize(tx).ok())
                 .map(hex::encode)

@@ -20,14 +20,14 @@ use serde_json::{json, Value};
 /// makes the quote conservatively empty, never wrong.
 fn pending_volumes() -> (u64, u64) {
     let Ok(buffer) = crate::PENDING_TXS
-        .get_or_init(|| std::sync::Mutex::new(Vec::new()))
+        .get_or_init(|| std::sync::Mutex::new(Default::default()))
         .lock()
     else {
         return (0, 0);
     };
     let mut mints = 0u64;
     let mut sells = 0u64;
-    for tx in buffer.iter() {
+    for tx in buffer.txs.iter() {
         for out in &tx.outputs {
             let width = out.end.saturating_sub(out.start);
             if tx.from == crate::state::TREASURY {

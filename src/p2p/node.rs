@@ -12,7 +12,7 @@ use super::behaviour::{
 use super::conn::ConnectionBudgets;
 use super::lifecycle::load_or_create_node_key;
 use super::limits::*;
-use super::util::{bootstrap_addrs, peer_id_of};
+use super::util::{bootstrap_addr_valid, bootstrap_addrs, peer_id_of};
 use super::wire::{BincodeCodec, SlashProtocol};
 use crate::chain::Tx;
 use futures::StreamExt;
@@ -73,6 +73,21 @@ pub struct Node {
     pub(crate) sync_upto: Option<u64>,
     pub(crate) tick: u64,
     pub(crate) mine_cancel: Option<Arc<AtomicBool>>,
+    /// Bootstrap dial bookkeeping: how many consecutive failures each
+    /// address has seen and the housekeeping tick at which the next
+    /// attempt is allowed. Failed dials are logged and retried with
+    /// exponential backoff, so a configuration typo is visible in the
+    /// output and an unreachable peer recovers without a restart.
+    pub(crate) dial_attempts: HashMap<Multiaddr, u32>,
+    pub(crate) dial_retry_at: HashMap<Multiaddr, u64>,
+    /// Dial attempts accepted by the swarm but not yet resolved by a
+    /// connection event; dial_bootstrap skips these so the retry pass
+    /// never stacks duplicate attempts on one address.
+    pub(crate) pending_dials: HashSet<Multiaddr>,
+    /// A command received during the post-mining burst drain that was not
+    /// a Mine request; it executes on the next loop turn instead of being
+    /// dropped by the drain.
+    pub(crate) deferred_cmd: Option<NodeCommand>,
 }
 
 impl Node {
@@ -194,16 +209,107 @@ impl Node {
             sync_upto: None,
             tick: 0,
             mine_cancel: None,
+            dial_attempts: HashMap::new(),
+            dial_retry_at: HashMap::new(),
+            pending_dials: HashSet::new(),
+            deferred_cmd: None,
         })
     }
 
     /// Add a multiaddress to the known-addresses table, evicting the
     /// oldest entry at capacity so the table footprint stays bounded.
     pub fn add_known_addr(&mut self, addr: Multiaddr) {
+        if !bootstrap_addr_valid(&addr) {
+            // A hex-encoded public key parses as a well-formed peer id but
+            // can never authenticate against this network's Ed25519
+            // attestation; refuse it before it occupies a known-address
+            // slot that the dial retry loop would otherwise churn.
+            eprintln!(
+                "[p2p] known address rejected: {addr} does not carry an Ed25519 identity peer id"
+            );
+            return;
+        }
         if self.known_addrs.len() >= KNOWN_ADDRS_CAP {
             self.known_addrs.remove(0);
         }
         self.known_addrs.push(addr);
+    }
+
+    /// Dial every known bootstrap address that is due for an attempt.
+    /// An address already connected or currently being dialed is skipped,
+    /// as is one inside its backoff window; every other entry is dialed
+    /// and a synchronous failure is logged and scheduled for retry.
+    pub(crate) fn dial_bootstrap(&mut self) {
+        for addr in self.known_addrs.clone() {
+            if self
+                .dial_retry_at
+                .get(&addr)
+                .is_some_and(|&retry_at| retry_at > self.tick)
+            {
+                continue;
+            }
+            if self.pending_dials.contains(&addr) {
+                continue;
+            }
+            if let Some(peer) = peer_id_of(&addr) {
+                if self.swarm.is_connected(&peer) {
+                    self.dial_attempts.remove(&addr);
+                    self.dial_retry_at.remove(&addr);
+                    continue;
+                }
+            }
+            match self.swarm.dial(addr.clone()) {
+                Ok(()) => {
+                    self.pending_dials.insert(addr.clone());
+                    self.dial_attempts.remove(&addr);
+                }
+                Err(e) => {
+                    eprintln!("[p2p] dial {addr}: {e}");
+                    self.schedule_dial_retry(&addr);
+                }
+            }
+        }
+    }
+
+    /// Record a failed dial attempt and push the next attempt out by an
+    /// exponentially growing backoff, capped at one hour of housekeeping
+    /// ticks so an address is never abandoned outright.
+    pub(crate) fn schedule_dial_retry(&mut self, addr: &Multiaddr) {
+        let attempts = self.dial_attempts.entry(addr.clone()).or_insert(0);
+        *attempts = attempts.saturating_add(1);
+        let delay = dial_backoff_ticks(*attempts);
+        self.dial_retry_at
+            .insert(addr.clone(), self.tick.wrapping_add(delay));
+    }
+
+    /// Drop the retry bookkeeping for every known address that names the
+    /// given peer: the connection is up, so past failures no longer count.
+    pub(crate) fn clear_dial_backoff(&mut self, peer: &libp2p::PeerId) {
+        self.dial_attempts
+            .retain(|addr, _| peer_id_of(addr).as_ref() != Some(peer));
+        self.dial_retry_at
+            .retain(|addr, _| peer_id_of(addr).as_ref() != Some(peer));
+    }
+
+    /// Execute one external command; returns false when the command
+    /// terminates the event loop (shutdown or a closed channel).
+    async fn handle_command(&mut self, cmd: NodeCommand) -> bool {
+        match cmd {
+            NodeCommand::Mine => {
+                self.mine().await;
+                // A burst of control requests must not turn into a burst
+                // of blocks: every Mine command that queued while the
+                // search ran collapses into the single block just
+                // produced. The loop processes one command at a time, so
+                // template assembly can never race another search or a
+                // gossiped block. Anything that is not a Mine request is
+                // deferred, never dropped: a shutdown arriving mid-burst
+                // must still terminate the loop.
+                self.deferred_cmd = drain_mine_burst(&mut self.cmd_rx);
+                true
+            }
+            NodeCommand::Shutdown => false,
+        }
     }
 
     /// The event loop: load the persisted bootstrap file, resolve the DNS
@@ -217,19 +323,33 @@ impl Node {
         // Dial every address discovered from the bootstrap file and the
         // DNS seeds: discovery only fills the known-addresses table, and
         // a table entry is worth nothing until the transport connects to
-        // it. A dialing failure costs nothing and is retried never; the
-        // next resolution pass repopulates the table.
-        for addr in self.known_addrs.clone() {
-            let _ = self.swarm.dial(addr);
-        }
+        // it. Failures are logged and retried with exponential backoff by
+        // dial_bootstrap; the housekeeping tick keeps re-attempting the
+        // table so a peer that comes up later is picked up without a
+        // restart, and a dead address is distinguishable from a typo by
+        // its log line.
+        self.dial_bootstrap();
         let mut interval = tokio::time::interval(Duration::from_secs(5));
         loop {
+            // A command deferred by the post-mining burst drain takes
+            // priority over the channel: it was already received, and
+            // waiting on a silent channel would delay it arbitrarily.
+            if let Some(cmd) = self.deferred_cmd.take() {
+                if !self.handle_command(cmd).await {
+                    break;
+                }
+                continue;
+            }
             tokio::select! {
                 event = self.swarm.select_next_some() => self.handle_swarm_event(event).await?,
                 cmd = self.cmd_rx.recv() => {
                     match cmd {
-                        Some(NodeCommand::Mine) => self.mine().await,
-                        Some(NodeCommand::Shutdown) | None => break,
+                        Some(cmd) => {
+                            if !self.handle_command(cmd).await {
+                                break;
+                            }
+                        }
+                        None => break,
                     }
                 }
                 _ = interval.tick() => self.housekeeping().await,
@@ -240,4 +360,27 @@ impl Node {
         }
         Ok(())
     }
+}
+
+/// Exponential backoff for a failed dial, in 5-second housekeeping ticks:
+/// six ticks (30 seconds) after the first failure, doubling per attempt up
+/// to one hour, so a temporarily unreachable peer is retried soon and a
+/// dead one stops costing dial attempts quickly.
+pub(crate) fn dial_backoff_ticks(attempts: u32) -> u64 {
+    let shift = attempts.saturating_sub(1).min(7);
+    (6u64 << shift).min(720)
+}
+
+/// Collapse the Mine commands that queued up while one search ran into the
+/// block that search produced; the first non-Mine command is returned for
+/// the caller to defer, because dropping a shutdown mid-burst would strand
+/// the node.
+pub(crate) fn drain_mine_burst(cmd_rx: &mut mpsc::Receiver<NodeCommand>) -> Option<NodeCommand> {
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        match cmd {
+            NodeCommand::Mine => {}
+            other => return Some(other),
+        }
+    }
+    None
 }

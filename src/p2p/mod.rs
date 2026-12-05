@@ -20,6 +20,6 @@ mod util;
 mod wire;
 
 pub use limits::*;
-pub use mempool::tx_id;
+pub use mempool::{build_fee_claims, tx_id};
 pub use node::{Node, NodeCommand};
 pub use wire::{Req, Resp};

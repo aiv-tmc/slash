@@ -207,7 +207,7 @@ The node exposes a JSON-RPC 2.0 HTTP endpoint. It binds loopback by default; `--
 | `getDifficulty` | `[]` | Returns the difficulty target for the next block. |
 | `getPageProof` | `[cell_index]` | Returns a Merkle proof for the page containing the cell. |
 
-Control methods: `stop` and `mine` forward to the node command channel. On an external bind they require the token as the first string param or as a `{"token": "..."}` object.
+Control methods: `stop` and `mine` forward to the node command channel. On an external bind they require the token in the request body — there is no header-based authentication: pass the token as the first string parameter or as a `{"token": "..."}` object, e.g. `{"jsonrpc":"2.0","method":"stop","params":["<token>"],"id":1}`.
 
 Example:
 ```bash

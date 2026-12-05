@@ -34,7 +34,10 @@ struct Cli {
     /// Token authorizing the JSON-RPC control methods (stop, mine)
     /// when the port accepts non-loopback connections. Mandatory with
     /// --rpc-external; ignored on the loopback default, where the
-    /// socket itself is the trust boundary.
+    /// socket itself is the trust boundary. The token travels in the
+    /// request body, not in a header: pass it as the first string
+    /// parameter, e.g. {"method":"stop","params":["<token>"],"id":1},
+    /// or as a {"token":"<token>"} object in params.
     #[arg(long)]
     rpc_token: Option<String>,
 
@@ -100,6 +103,13 @@ async fn main() -> anyhow::Result<()> {
     // installed. The stop and mine methods forward to the event loop
     // through the channel clone, and the exposure policy comes from the
     // CLI: loopback by default, external only with a control token.
+    // Refuse to start with an external control socket and no token: the
+    // alternative — binding fails later and the node silently degrades to
+    // p2p-only — leaves an operator believing the control plane is up when
+    // it never was. Fail closed at configuration time instead.
+    if let Err(e) = slash::rpc::validate_rpc_binding(args.rpc_external, args.rpc_token.as_deref()) {
+        anyhow::bail!("{e}");
+    }
     let rpc_addr = args.rpc_port;
     let rpc_cmd = cmd_tx.clone();
     let rpc_external = args.rpc_external;

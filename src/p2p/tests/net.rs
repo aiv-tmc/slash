@@ -118,3 +118,83 @@ fn peer_id_ed25519_key_feeds_attestation_verification() {
     let sig = key.sign(msg).expect("identity signs");
     assert!(crate::crypto::verify(&recovered, msg, &sig));
 }
+
+use super::super::node::{dial_backoff_ticks, drain_mine_burst};
+use super::super::util::bootstrap_addr_valid;
+use super::super::NodeCommand;
+use libp2p::multiaddr::Protocol;
+
+#[test]
+fn bootstrap_addr_valid_accepts_identity_peer_ids() {
+    let key = libp2p::identity::Keypair::generate_ed25519();
+    let peer = key.public().to_peer_id();
+    assert!(peer_id_ed25519_key(&peer).is_some());
+    let addr = Multiaddr::empty()
+        .with(Protocol::Ip4([127, 0, 0, 1].into()))
+        .with(Protocol::Tcp(30333))
+        .with(Protocol::P2p(peer));
+    assert!(bootstrap_addr_valid(&addr));
+}
+
+#[test]
+fn bootstrap_addr_valid_rejects_non_identity_peer_ids() {
+    // A SHA-256 multihash peer id is syntactically fine but is not an
+    // Ed25519 identity multihash, so it must be refused: it can never
+    // authenticate on this network. The bytes are hand-encoded varints
+    // (code 0x12, length 0x20) followed by the digest.
+    let mut raw = vec![0x12u8, 0x20];
+    raw.extend_from_slice(&[0xABu8; 32]);
+    let peer = libp2p::PeerId::from_bytes(&raw).expect("sha256 multihash parses");
+    let addr = Multiaddr::empty()
+        .with(Protocol::Ip4([10, 0, 0, 1].into()))
+        .with(Protocol::Tcp(30333))
+        .with(Protocol::P2p(peer));
+    assert!(
+        !bootstrap_addr_valid(&addr),
+        "a non-identity peer id must not occupy a known-address slot"
+    );
+}
+
+#[test]
+fn bootstrap_addr_valid_accepts_identity_less_addresses() {
+    // DNS seed resolutions and bare IP:port bootstrap entries carry no
+    // `/p2p/` component at all; identity is learned later via identify.
+    let addr = Multiaddr::empty()
+        .with(Protocol::Ip4([1, 1, 1, 1].into()))
+        .with(Protocol::Tcp(30333));
+    assert!(bootstrap_addr_valid(&addr));
+}
+
+#[test]
+fn dial_backoff_doubles_and_caps() {
+    // First failure waits 6 ticks (30 seconds), doubling per attempt
+    // and capping at 720 ticks (one hour).
+    assert_eq!(dial_backoff_ticks(1), 6);
+    assert_eq!(dial_backoff_ticks(2), 12);
+    assert_eq!(dial_backoff_ticks(4), 48);
+    assert_eq!(dial_backoff_ticks(7), 384);
+    assert_eq!(dial_backoff_ticks(8), 720);
+    assert_eq!(dial_backoff_ticks(100), 720);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drain_mine_burst_collapses_mine_and_defers_shutdown() {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    for _ in 0..5 {
+        tx.send(NodeCommand::Mine).await.unwrap();
+    }
+    tx.send(NodeCommand::Shutdown).await.unwrap();
+    tx.send(NodeCommand::Mine).await.unwrap();
+    drop(tx);
+    // Five Mine commands collapse into zero extra blocks and the shutdown
+    // survives the drain deferred; the Mine queued behind it stays queued
+    // and executes on the next loop turn.
+    assert!(matches!(
+        drain_mine_burst(&mut rx),
+        Some(NodeCommand::Shutdown)
+    ));
+    assert!(
+        matches!(rx.try_recv(), Ok(NodeCommand::Mine)),
+        "the trailing Mine remains queued for the next turn"
+    );
+}

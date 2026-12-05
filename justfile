@@ -12,6 +12,12 @@ fmt-check:
 lint:
     cargo clippy --all-targets --all-features --locked -- -D warnings
 
+# The CPU-heavy suites (slow_chain_tests, soak_invariants_tests,
+# soak_network_tests) are part of the standard gate: they are the only
+# coverage for full retarget walks, history-window growth, lock-expiry
+# walks, and multi-node fork soaks, so a green `test` that skips them
+# would let consensus regressions through. They run with limited test
+# threads to bound peak memory in constrained CI containers.
 test:
     cargo test --lib --bins --locked
     cargo test --doc --locked
@@ -19,6 +25,9 @@ test:
         --test emission_harness_tests --test era_nine_boundary_tests \
         --test integration_tests --test p2p_tests --test reorg_persistence_tests \
         --test treasury_tests --test wire_format_tests
+    cargo test --locked --test slow_chain_tests -- --test-threads=2
+    cargo test --locked --test soak_invariants_tests -- --test-threads=2
+    cargo test --locked --test soak_network_tests -- --test-threads=2
 
 test-slow:
     cargo test --locked --test slow_chain_tests -- --test-threads=2

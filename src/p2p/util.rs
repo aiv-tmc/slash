@@ -66,6 +66,37 @@ pub fn peer_id_ed25519_key(peer: &PeerId) -> Option<[u8; 32]> {
     Some(out)
 }
 
+/// Quietly test whether a peer id is an Ed25519 identity multihash, the
+/// only shape this network's attestation path can verify. Unlike
+/// `peer_id_ed25519_key` this prints nothing: it exists for admission
+/// control on bootstrap addresses, where a refusal is routine
+/// (misconfiguration) rather than a runtime attestation failure.
+pub fn peer_id_is_ed25519_identity(peer: &PeerId) -> bool {
+    let bytes = peer.to_bytes();
+    bytes.len() == 38
+        && bytes[0] == 0x00
+        && bytes[1] == 36
+        && bytes[2] == 0x08
+        && bytes[3] == 0x01
+        && bytes[4] == 0x12
+        && bytes[5] == 32
+}
+
+/// A bootstrap address is trustworthy only when its `/p2p/` component —
+/// if present — names an Ed25519 identity multihash. A raw hex-encoded
+/// public key is valid base58 text and parses into a syntactically
+/// well-formed peer id that names nobody on this network, so
+/// syntactic acceptance alone lets a typo'd entry occupy a known-address
+/// slot while its dial can never authenticate. Addresses without a
+/// `/p2p/` component (DNS seed resolutions, bare IP:port entries) are
+/// identity-less by design and always pass here.
+pub fn bootstrap_addr_valid(addr: &Multiaddr) -> bool {
+    match peer_id_of(addr) {
+        Some(peer) => peer_id_is_ed25519_identity(&peer),
+        None => true,
+    }
+}
+
 /// Extract the remote peer identity from a multiaddress carrying a
 /// `/p2p/<peer-id>` component. Bootstrap sources register in the Kademlia
 /// routing table only under this identity: the routing table maps peer
