@@ -40,6 +40,10 @@ ignore = [
     "RUSTSEC-2026-0382",
     "RUSTSEC-2026-0098",
     "RUSTSEC-2026-0099",
+    # RUSTSEC-2026-0620: curve25519-dalek 4.1.3 AVX-512 backend arithmetic bug.
+    # Not fixable without the libp2p >= 0.56 upgrade: snow ^0.9 (pinned by
+    # libp2p-noise 0.45) keeps curve25519-dalek ^4 in the tree even after the
+    # direct dependency moves to 5.1.0. Drop this entry when libp2p >= 0.56 lands.
     "RUSTSEC-2026-0620",
 ]
 

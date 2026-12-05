@@ -25,7 +25,7 @@ Thank you for your interest in contributing. This document outlines the process 
 ### Setup
 
 ```bash
-git clone https://github.com/slash-protocol/slash.git
+git clone https://github.com/aiv-tmc/slash.git
 cd slash
 cargo build --release
 ```
@@ -62,7 +62,7 @@ Example of a good comment:
 
 Example of a bad comment:
 ```rust
-// NEW: added striding to fix duplicate nonce issue from v0.1.8
+// NEW: added striding to fix duplicate nonce issue found in testing
 ```
 
 ### Formatting
@@ -115,4 +115,4 @@ Reference issues or pull requests: Closes #123, Relates to #456
 
 ## Questions?
 
-Open a [Discussion](https://github.com/slash-protocol/slash/discussions) or reach out in the development channel linked in the repository readme.
+Open a [Discussion](https://github.com/aiv-tmc/slash/discussions) or reach out in the development channel linked in the repository readme.

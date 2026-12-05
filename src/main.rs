@@ -36,8 +36,8 @@ struct Cli {
     /// --rpc-external; ignored on the loopback default, where the
     /// socket itself is the trust boundary. The token travels in the
     /// request body, not in a header: pass it as the first string
-    /// parameter, e.g. {"method":"stop","params":["<token/>"],"id":1},
-    /// or as a {"token":"<token/>"} object in params.
+    /// parameter, e.g. `{"method":"stop","params":["<token>"],"id":1}`,
+    /// or as a `{"token":"<token>"}` object in params.
     #[arg(long)]
     rpc_token: Option<String>,
 

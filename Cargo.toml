@@ -1,6 +1,6 @@
 [package]
 name = "slash"
-version = "0.8.0"
+version = "1.0.0"
 edition = "2021"
 # Minimum supported Rust version. The codebase relies on integer
 # `is_multiple_of` (1.87) and `Option::is_none_or` (1.82); the floor is
@@ -11,6 +11,10 @@ autobenches = false
 autotests = true
 
 [features]
+# Exposes the shared test fixtures as public library API. Test crates and
+# benchmarks build the library with this feature (through the
+# self-referential dev-dependency below), so the fixtures live in exactly
+# one place and public items carry no dead-code lint in any consumer.
 test-utils = []
 
 [dependencies]
@@ -24,6 +28,14 @@ curve25519-dalek = "4.1"
 ed25519-dalek = { version = "2.1", features = ["rand_core"] }
 futures = "0.3"
 hex = "0.4"
+# The "cbor" feature stays removed: the request-response codec serializes
+# with length-prefixed bincode through a custom Codec implementation in
+# src/p2p.rs, so the CBOR machinery would be an unused dependency surface.
+# The "kad" feature is required because the peer discovery behaviour in
+# src/p2p.rs instantiates a Kademlia DHT for address propagation.
+# The "macros" feature is required: it re-exports the `NetworkBehaviour`
+# derive macro that generates the `BehaviourEvent` enum and the trait
+# implementation for the composite behaviour struct in src/p2p.rs.
 libp2p = { version = "0.54", features = ["tokio", "tcp", "noise", "yamux", "gossipsub", "mdns", "identify", "request-response", "kad", "macros"] }
 rand = "0.8"
 rpassword = "7.3"

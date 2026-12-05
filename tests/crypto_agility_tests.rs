@@ -70,7 +70,7 @@ fn sighash_binds_the_declared_scheme() {
         to: [1u8; 32],
         lock: None,
     }];
-    let chain_id = b"/slash/0.5.0";
+    let chain_id = b"/slash/other-network";
     let memo = &None;
     let scheme_zero = Chain::tx_signature_hash(&from, &inputs, &outputs, chain_id, 0, memo);
     let scheme_one = Chain::tx_signature_hash(&from, &inputs, &outputs, chain_id, 1, memo);

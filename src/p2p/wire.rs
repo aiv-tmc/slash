@@ -16,7 +16,7 @@ use super::limits::MAX_FRAME;
 
 /// The request-response protocol name negotiated during the libp2p
 /// handshake. Versioned so incompatible wire revisions refuse to connect.
-const REQ_RESP_PROTOCOL: &str = "/slash/req-resp/0.6.0";
+const REQ_RESP_PROTOCOL: &str = "/slash/req-resp/1.0.0";
 
 /// Protocol identifier negotiated for the request-response stream upgrade.
 /// The request-response behaviour names its protocol as a string; the

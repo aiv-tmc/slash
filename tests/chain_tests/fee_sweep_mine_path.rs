@@ -1,11 +1,10 @@
 //! The live mining path must sweep the fee vault into claims.
 //!
-//! Regression coverage for the private-beta observation that three
-//! consecutively mined blocks left the fee vault unclaimed while the
-//! miner received exactly the subsidy: the template builder has to
-//! discover every unlocked vault cell through the same selection the
-//! consensus sweep validates, and the claim-bearing template has to
-//! pass the nonce-independent validator.
+//! The mining template must sweep every unlocked fee-vault cell into
+//! claims: the template builder has to discover every unlocked vault
+//! cell through the same selection the consensus sweep validates, and
+//! the claim-bearing template has to pass the nonce-independent
+//! validator.
 
 use super::*;
 

@@ -1,6 +1,6 @@
 # Slash Protocol
 
-[![CI](https://github.com/slash-protocol/slash/actions/workflows/ci.yml/badge.svg)](https://github.com/slash-protocol/slash/actions/workflows/ci.yml)
+[![CI](https://github.com/aiv-tmc/slash/actions/workflows/ci.yml/badge.svg)](https://github.com/aiv-tmc/slash/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](https://www.rust-lang.org)
 
@@ -78,7 +78,7 @@ brew install cmake openssl
 
 ```bash
 # Clone the repository
-git clone https://github.com/slash-protocol/slash.git
+git clone https://github.com/aiv-tmc/slash.git
 cd slash
 
 # Build in release mode
@@ -230,8 +230,8 @@ A C-compatible API is provided for hardware wallet and mobile integration:
 
 ## Network Identifiers
 
-- **Mainnet**: `/slash/0.8.0`
-- **Testnet**: `/slash/test/0.8.0`
+- **Mainnet**: `/slash/1.0.0`
+- **Testnet**: `/slash/test/1.0.0`
 
 The `TESTNET_MODE` atomic boolean switches signature hashing between the two chain IDs, preventing replay across networks.
 
