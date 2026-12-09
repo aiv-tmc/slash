@@ -106,7 +106,7 @@ async fn handle_request(
         Ok(built) => built,
         Err(msg) => return reply(Code::SERVICE_UNAVAILABLE, msg),
     };
-    let raw = match binCode::serialize(&tx) {
+    let raw = match bincode::serialize(&tx) {
         Ok(bytes) => hex::encode(bytes),
         Err(e) => return reply(Code::INTERNAL_SERVER_ERROR, &format!("encode: {e}")),
     };
