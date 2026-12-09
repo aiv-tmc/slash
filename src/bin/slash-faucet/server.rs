@@ -1,10 +1,14 @@
 //! HTTP server, rate limiting, and request handling for the faucet.
+//!
+//! Mutex guards never live in async fn bodies: every locked section
+//! runs inside a synchronous helper so the handler futures stay Send.
 
 use crate::payout::build_payout;
 use crate::rpc::{save_wallet, scan, today};
 use crate::{Config, Wallet};
 use axum::http::StatusCode as Code;
 use serde_json::{json, Value};
+use slash::chain;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,7 +22,7 @@ pub struct App {
     window: Mutex<(u64, u64)>,
 }
 
-type Reply = (axum::http::StatusCode, axum::Json<Value>);
+type Reply = (Code, axum::Json<Value>);
 
 pub fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -55,8 +59,59 @@ fn cooldown_left<K: Eq + std::hash::Hash>(
     key: &K,
     cooldown: Duration,
 ) -> Option<u64> {
-    let elapsed = guard(seen).get(key)?.elapsed();
+    let mut map = guard(seen);
+    if map.len() > 10_000 {
+        let now = Instant::now();
+        map.retain(|_, at| now.duration_since(*at) < cooldown);
+    }
+    let elapsed = map.get(key)?.elapsed();
     (elapsed < cooldown).then_some((cooldown - elapsed).as_secs())
+}
+
+fn check_window(app: &App) -> Result<(), &'static str> {
+    let mut window = guard(&app.window);
+    if window.0 != today() {
+        *window = (today(), 0);
+    }
+    if window.1 + app.cfg.amount > app.cfg.daily_cap {
+        return Err("daily faucet cap reached; retry tomorrow");
+    }
+    Ok(())
+}
+
+fn build_for(
+    app: &App,
+    payee: [u8; 32],
+) -> Result<(chain::Tx, Vec<(u64, u64)>, Option<(u64, u64)>), &'static str> {
+    build_payout(&guard(&app.wallet), &app.cfg, payee)
+}
+
+fn commit_spend(app: &App, picked: &[(u64, u64)], change_range: Option<(u64, u64)>) {
+    let mut wallet = guard(&app.wallet);
+    for range in picked {
+        wallet.utxos.retain(|owned| owned != range);
+    }
+    if let Some(range) = change_range {
+        wallet.utxos.push(range);
+    }
+}
+
+fn record_payout(app: &App, ip: &str, payee: [u8; 32]) {
+    guard(&app.window).1 += app.cfg.amount;
+    guard(&app.seen_ip).insert(ip.to_string(), Instant::now());
+    guard(&app.seen_addr).insert(payee, Instant::now());
+}
+
+fn info_json(app: &App) -> Value {
+    let wallet = guard(&app.wallet);
+    json!({
+        "chain": app.cfg.chain_id,
+        "amount": app.cfg.amount,
+        "address": hex::encode(app.cfg.public),
+        "balance": wallet.utxos.iter().map(|r| r.1 - r.0).sum::<u64>(),
+        "last_scanned": wallet.last_scanned,
+        "daily_cap": app.cfg.daily_cap,
+    })
 }
 
 async fn handle_request(
@@ -86,23 +141,13 @@ async fn handle_request(
             &format!("address cooldown: retry in {wait}s"),
         );
     }
-    {
-        let mut window = guard(&app.window);
-        if window.0 != today() {
-            *window = (today(), 0);
-        }
-        if window.1 + app.cfg.amount > app.cfg.daily_cap {
-            return reply(
-                Code::SERVICE_UNAVAILABLE,
-                "daily faucet cap reached; retry tomorrow",
-            );
-        }
+    if let Err(msg) = check_window(&app) {
+        return reply(Code::SERVICE_UNAVAILABLE, msg);
     }
     if let Err(e) = scan(&app.cfg, &app.wallet) {
         return reply(Code::SERVICE_UNAVAILABLE, &e);
     }
-    let built = build_payout(&guard(&app.wallet), &app.cfg, payee);
-    let (tx, picked, change_range) = match built {
+    let (tx, picked, change_range) = match build_for(&app, payee) {
         Ok(built) => built,
         Err(msg) => return reply(Code::SERVICE_UNAVAILABLE, msg),
     };
@@ -114,24 +159,14 @@ async fn handle_request(
         Ok(txid) => txid,
         Err(e) => return reply(Code::SERVICE_UNAVAILABLE, &e),
     };
-    {
-        let mut wallet = guard(&app.wallet);
-        for range in &picked {
-            wallet.utxos.retain(|owned| owned != range);
-        }
-        if let Some(range) = change_range {
-            wallet.utxos.push(range);
-        }
-    }
+    commit_spend(&app, &picked, change_range);
     if let Err(e) = save_wallet(&app.cfg, &app.wallet) {
         return reply(
             Code::INTERNAL_SERVER_ERROR,
             &format!("payout broadcast as {txid} but state save failed: {e}"),
         );
     }
-    guard(&app.window).1 += app.cfg.amount;
-    guard(&app.seen_ip).insert(ip, Instant::now());
-    guard(&app.seen_addr).insert(payee, Instant::now());
+    record_payout(&app, &ip, payee);
     (
         Code::OK,
         axum::Json(json!({ "txid": txid, "amount": app.cfg.amount })),
@@ -139,16 +174,5 @@ async fn handle_request(
 }
 
 async fn handle_info(axum::extract::State(app): axum::extract::State<Arc<App>>) -> Reply {
-    let wallet = guard(&app.wallet);
-    (
-        axum::http::StatusCode::OK,
-        axum::Json(json!({
-            "chain": app.cfg.chain_id,
-            "amount": app.cfg.amount,
-            "address": hex::encode(app.cfg.public),
-            "balance": wallet.utxos.iter().map(|r| r.1 - r.0).sum::<u64>(),
-            "last_scanned": wallet.last_scanned,
-            "daily_cap": app.cfg.daily_cap,
-        })),
-    )
+    (Code::OK, axum::Json(info_json(&app)))
 }
