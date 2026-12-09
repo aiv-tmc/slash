@@ -6,7 +6,7 @@ use slash::chain;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::Mutex;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAY_SECS: u64 = 86_400;
 

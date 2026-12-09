@@ -111,7 +111,7 @@ fn init_secret(args: &Cli) -> anyhow::Result<()> {
     let password = password(args)?;
     let (secret, public) = crypto::generate_keypair();
     let (salt, nonce, ciphertext) = crypto::encrypt_wallet(&secret, &password);
-    std::fs::write(&args.secret, [salt.as_slice(), &nonce, &ciphertext].concat())?;
+    std::fs::write(&args.secret, [salt.as_slice(), &nonce[..], &ciphertext[..]].concat())?;
     println!("faucet secret written to {}", args.secret);
     println!("faucet address (public key): {}", hex::encode(public));
     println!("fund it by mining with --miner-key {}", hex::encode(secret));

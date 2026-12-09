@@ -12,19 +12,29 @@ pub fn build_payout(
     payee: [u8; 32],
 ) -> Result<(chain::Tx, Vec<(u64, u64)>, Option<(u64, u64)>), &'static str> {
     let amount = cfg.amount;
+    // Packing gate: outputs must tile the full contiguous span of the
+    // inputs, so only a maximal run of adjacent owned ranges is
+    // spendable in one transaction. Select the first run whose total
+    // covers the payout and its fee.
+    let mut utxos = wallet.utxos.clone();
+    utxos.sort_unstable();
     let mut picked = Vec::new();
-    let mut total = 0u64;
-    for range in wallet.utxos.iter().copied() {
-        picked.push(range);
-        total += range.1 - range.0;
-        if total >= amount + total.div_ceil(state::MIN_FEE_DENOMINATOR) {
-            break;
+    for range in utxos {
+        if let Some(last) = picked.last() {
+            if range.0 != last.1 {
+                if run_covers(&picked, amount) {
+                    break;
+                }
+                picked.clear();
+            }
         }
+        picked.push(range);
     }
-    let fee = total.div_ceil(state::MIN_FEE_DENOMINATOR);
-    if total < amount + fee {
+    if !run_covers(&picked, amount) {
         return Err("faucet is empty; retry after the next blocks");
     }
+    let total: u64 = picked.iter().map(|r| r.1 - r.0).sum();
+    let fee = total.div_ceil(state::MIN_FEE_DENOMINATOR);
     let change = total - amount - fee;
     let start = picked[0].0;
     let pay_output = state::Output { start, end: start + amount, to: payee, lock: None };
@@ -53,4 +63,10 @@ pub fn build_payout(
     let change_range =
         (change > 0).then_some((start + amount + fee, start + amount + fee + change));
     Ok((tx, picked, change_range))
+}
+
+/// A run pays when its total covers the payout plus the 0.5% fee.
+fn run_covers(run: &[(u64, u64)], amount: u64) -> bool {
+    let total: u64 = run.iter().map(|r| r.1 - r.0).sum();
+    total >= amount + total.div_ceil(state::MIN_FEE_DENOMINATOR)
 }
