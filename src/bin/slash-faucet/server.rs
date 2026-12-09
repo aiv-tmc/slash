@@ -3,12 +3,11 @@
 //! Mutex guards never live in async fn bodies: every locked section
 //! runs inside a synchronous helper so the handler futures stay Send.
 
-use crate::payout::build_payout;
+use crate::payout::{build_payout, Payout};
 use crate::rpc::{save_wallet, scan, today};
 use crate::{Config, Wallet};
 use axum::http::StatusCode as Code;
 use serde_json::{json, Value};
-use slash::chain;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -79,10 +78,7 @@ fn check_window(app: &App) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn build_for(
-    app: &App,
-    payee: [u8; 32],
-) -> Result<(chain::Tx, Vec<(u64, u64)>, Option<(u64, u64)>), &'static str> {
+fn build_for(app: &App, payee: [u8; 32]) -> Result<Payout, &'static str> {
     build_payout(&guard(&app.wallet), &app.cfg, payee)
 }
 
@@ -117,7 +113,7 @@ fn info_json(app: &App) -> Value {
 async fn handle_request(
     axum::extract::State(app): axum::extract::State<Arc<App>>,
     connect_info: axum::extract::ConnectInfo<SocketAddr>,
-    body: Value,
+    axum::Json(body): axum::Json<Value>,
 ) -> Reply {
     let Some(address) = body.get("address").and_then(Value::as_str) else {
         return reply(Code::BAD_REQUEST, "missing address");

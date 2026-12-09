@@ -6,11 +6,15 @@ use slash::{chain, state};
 /// Build a payout transaction from the tracked unspent set. The caller
 /// broadcasts it and only then commits the spend to the wallet, so a
 /// failed sendRawTx never strands tracked funds.
+/// Transaction plus the wallet ranges it spends and the change range
+/// it returns, if any.
+pub type Payout = (chain::Tx, Vec<(u64, u64)>, Option<(u64, u64)>);
+
 pub fn build_payout(
     wallet: &Wallet,
     cfg: &Config,
     payee: [u8; 32],
-) -> Result<(chain::Tx, Vec<(u64, u64)>, Option<(u64, u64)>), &'static str> {
+) -> Result<Payout, &'static str> {
     let amount = cfg.amount;
     // Packing gate: outputs must tile the full contiguous span of the
     // inputs, so only a maximal run of adjacent owned ranges is

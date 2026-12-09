@@ -19,8 +19,6 @@ use slash::{chain, crypto, state, TESTNET_MODE};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-const DAY_SECS: u64 = 86_400;
-
 #[derive(Parser)]
 #[command(name = "slash-faucet", about = "Slash testnet faucet")]
 struct Cli {
