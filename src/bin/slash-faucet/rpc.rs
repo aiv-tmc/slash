@@ -14,8 +14,7 @@ const DAY_SECS: u64 = 86_400;
 /// talks to a node on a trusted network, so plain HTTP keeps the
 /// dependency set identical to the workspace.
 fn rpc_call(rpc: &str, method: &str, params: Value) -> Result<Value, String> {
-    let body =
-        json!({ "jsonrpc": "2.0", "method": method, "params": params, "id": 1 }).to_string();
+    let body = json!({ "jsonrpc": "2.0", "method": method, "params": params, "id": 1 }).to_string();
     let mut stream = TcpStream::connect(rpc).map_err(|e| format!("connect {rpc}: {e}"))?;
     let request = format!(
         "POST / HTTP/1.1\r\nHost: {rpc}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -26,7 +25,9 @@ fn rpc_call(rpc: &str, method: &str, params: Value) -> Result<Value, String> {
         .and_then(|()| stream.shutdown(Shutdown::Write))
         .map_err(|e| format!("write: {e}"))?;
     let mut raw = String::new();
-    stream.read_to_string(&mut raw).map_err(|e| format!("read: {e}"))?;
+    stream
+        .read_to_string(&mut raw)
+        .map_err(|e| format!("read: {e}"))?;
     let start = raw.find("\r\n\r\n").ok_or("malformed HTTP response")? + 4;
     let response: Value =
         serde_json::from_str(&raw[start..]).map_err(|e| format!("decode: {e}"))?;

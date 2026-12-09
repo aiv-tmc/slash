@@ -18,7 +18,7 @@ pub fn build_payout(
     // covers the payout and its fee.
     let mut utxos = wallet.utxos.clone();
     utxos.sort_unstable();
-    let mut picked = Vec::new();
+    let mut picked: Vec<(u64, u64)> = Vec::new();
     for range in utxos {
         if let Some(last) = picked.last() {
             if range.0 != last.1 {
@@ -37,7 +37,12 @@ pub fn build_payout(
     let fee = total.div_ceil(state::MIN_FEE_DENOMINATOR);
     let change = total - amount - fee;
     let start = picked[0].0;
-    let pay_output = state::Output { start, end: start + amount, to: payee, lock: None };
+    let pay_output = state::Output {
+        start,
+        end: start + amount,
+        to: payee,
+        lock: None,
+    };
     let fee_output = state::Output {
         start: start + amount,
         end: start + amount + fee,

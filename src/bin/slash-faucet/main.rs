@@ -86,7 +86,11 @@ async fn main() -> anyhow::Result<()> {
         return init_secret(&args);
     }
     TESTNET_MODE.store(args.testnet, Ordering::Relaxed);
-    let chain_id = if args.testnet { chain::TESTNET_ID } else { chain::MAINNET_ID };
+    let chain_id = if args.testnet {
+        chain::TESTNET_ID
+    } else {
+        chain::MAINNET_ID
+    };
     let secret = load_secret(&args)?;
     let public = crypto::public_from_secret(&secret);
     let cfg = Config {
@@ -111,7 +115,10 @@ fn init_secret(args: &Cli) -> anyhow::Result<()> {
     let password = password(args)?;
     let (secret, public) = crypto::generate_keypair();
     let (salt, nonce, ciphertext) = crypto::encrypt_wallet(&secret, &password);
-    std::fs::write(&args.secret, [salt.as_slice(), &nonce[..], &ciphertext[..]].concat())?;
+    std::fs::write(
+        &args.secret,
+        [salt.as_slice(), &nonce[..], &ciphertext[..]].concat(),
+    )?;
     println!("faucet secret written to {}", args.secret);
     println!("faucet address (public key): {}", hex::encode(public));
     println!("fund it by mining with --miner-key {}", hex::encode(secret));
@@ -144,5 +151,5 @@ fn password(args: &Cli) -> anyhow::Result<String> {
         }
         return Ok(raw.clone());
     }
-    rpassword::prompt_password("faucet secret password: ")
+    Ok(rpassword::prompt_password("faucet secret password: ")?)
 }

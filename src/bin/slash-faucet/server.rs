@@ -3,6 +3,7 @@
 use crate::payout::build_payout;
 use crate::rpc::{save_wallet, scan, today};
 use crate::{Config, Wallet};
+use axum::http::StatusCode as Code;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -37,12 +38,15 @@ pub async fn serve(cfg: Config, wallet: Wallet, listen: &str) -> anyhow::Result<
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("slash-faucet listening on {listen}");
-    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-        .await?;
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
-fn reply(code: axum::http::StatusCode, msg: &str) -> Reply {
+fn reply(code: Code, msg: &str) -> Reply {
     (code, axum::Json(json!({ "error": msg })))
 }
 
@@ -60,22 +64,27 @@ async fn handle_request(
     connect_info: axum::extract::ConnectInfo<SocketAddr>,
     body: Value,
 ) -> Reply {
-    let code = axum::http::StatusCode;
     let Some(address) = body.get("address").and_then(Value::as_str) else {
-        return reply(code::BAD_REQUEST, "missing address");
+        return reply(Code::BAD_REQUEST, "missing address");
     };
     let Ok(bytes) = hex::decode(address) else {
-        return reply(code::BAD_REQUEST, "address is not hex");
+        return reply(Code::BAD_REQUEST, "address is not hex");
     };
     let Ok(payee) = <[u8; 32]>::try_from(bytes.as_slice()) else {
-        return reply(code::BAD_REQUEST, "address must be 32 bytes");
+        return reply(Code::BAD_REQUEST, "address must be 32 bytes");
     };
     let ip = connect_info.0.ip().to_string();
     if let Some(wait) = cooldown_left(&app.seen_ip, &ip, app.cfg.cooldown) {
-        return reply(code::TOO_MANY_REQUESTS, &format!("IP cooldown: retry in {wait}s"));
+        return reply(
+            Code::TOO_MANY_REQUESTS,
+            &format!("IP cooldown: retry in {wait}s"),
+        );
     }
     if let Some(wait) = cooldown_left(&app.seen_addr, &payee, app.cfg.cooldown) {
-        return reply(code::TOO_MANY_REQUESTS, &format!("address cooldown: retry in {wait}s"));
+        return reply(
+            Code::TOO_MANY_REQUESTS,
+            &format!("address cooldown: retry in {wait}s"),
+        );
     }
     {
         let mut window = guard(&app.window);
@@ -83,24 +92,27 @@ async fn handle_request(
             *window = (today(), 0);
         }
         if window.1 + app.cfg.amount > app.cfg.daily_cap {
-            return reply(code::SERVICE_UNAVAILABLE, "daily faucet cap reached; retry tomorrow");
+            return reply(
+                Code::SERVICE_UNAVAILABLE,
+                "daily faucet cap reached; retry tomorrow",
+            );
         }
     }
     if let Err(e) = scan(&app.cfg, &app.wallet) {
-        return reply(code::SERVICE_UNAVAILABLE, &e);
+        return reply(Code::SERVICE_UNAVAILABLE, &e);
     }
     let built = build_payout(&guard(&app.wallet), &app.cfg, payee);
     let (tx, picked, change_range) = match built {
         Ok(built) => built,
-        Err(msg) => return reply(code::SERVICE_UNAVAILABLE, msg),
+        Err(msg) => return reply(Code::SERVICE_UNAVAILABLE, msg),
     };
-    let raw = match bincode::serialize(&tx) {
+    let raw = match binCode::serialize(&tx) {
         Ok(bytes) => hex::encode(bytes),
-        Err(e) => return reply(code::INTERNAL_SERVER_ERROR, &format!("encode: {e}")),
+        Err(e) => return reply(Code::INTERNAL_SERVER_ERROR, &format!("encode: {e}")),
     };
     let txid = match crate::rpc::send_raw(&app.cfg, &raw) {
         Ok(txid) => txid,
-        Err(e) => return reply(code::SERVICE_UNAVAILABLE, &e),
+        Err(e) => return reply(Code::SERVICE_UNAVAILABLE, &e),
     };
     {
         let mut wallet = guard(&app.wallet);
@@ -113,19 +125,20 @@ async fn handle_request(
     }
     if let Err(e) = save_wallet(&app.cfg, &app.wallet) {
         return reply(
-            code::INTERNAL_SERVER_ERROR,
+            Code::INTERNAL_SERVER_ERROR,
             &format!("payout broadcast as {txid} but state save failed: {e}"),
         );
     }
     guard(&app.window).1 += app.cfg.amount;
     guard(&app.seen_ip).insert(ip, Instant::now());
     guard(&app.seen_addr).insert(payee, Instant::now());
-    (code::OK, axum::Json(json!({ "txid": txid, "amount": app.cfg.amount })))
+    (
+        Code::OK,
+        axum::Json(json!({ "txid": txid, "amount": app.cfg.amount })),
+    )
 }
 
-async fn handle_info(
-    axum::extract::State(app): axum::extract::State<Arc<App>>,
-) -> Reply {
+async fn handle_info(axum::extract::State(app): axum::extract::State<Arc<App>>) -> Reply {
     let wallet = guard(&app.wallet);
     (
         axum::http::StatusCode::OK,
