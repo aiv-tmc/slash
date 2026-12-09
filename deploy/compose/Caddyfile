@@ -1,0 +1,18 @@
+{
+	email ops@slash-protocol.org
+}
+
+# Serve the static status page and reverse-proxy read-only JSON-RPC.
+# The node's control methods (stop, mine) stay locked behind the
+# SLASH_RPC_TOKEN the rpc node was started with; the page only calls
+# getTip and getDifficulty, which need no token.
+{$SLASH_STATUS_DOMAIN:localhost} {
+	root * /srv/status
+	encode zstd gzip
+	file_server
+
+	# /rpc proxies to the node's JSON-RPC endpoint at the root path.
+	handle_path /rpc {
+		reverse_proxy rpc:9944
+	}
+}

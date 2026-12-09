@@ -125,6 +125,21 @@ cargo bench
 ./target/release/slash-node --miner-key <hex-secret> --port 30333 --rpc-port 9944
 ```
 
+## Network Launch
+
+The pre-mainnet launch plan and day-one procedures live outside the
+code:
+
+- [docs/GENESIS.md](docs/GENESIS.md) — consensus parameters, the
+  difficulty-1 bootstrap window, confirmation policy, treasury key
+  custody, and the genesis-day procedure.
+- [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md) — repository
+  settings, infrastructure, and release verification checklist.
+- [docs/BUG-BOUNTY.md](docs/BUG-BOUNTY.md) — public bounty amounts and
+  scope for consensus and economic-layer findings.
+- [deploy/](deploy/) — systemd unit, seed-node compose stack, static
+  status page, and the seed / public-RPC runbooks.
+
 ## Project Structure
 
 ```

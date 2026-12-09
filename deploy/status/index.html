@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slash Network Status</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e;
+    --ok: #3fb950; --bad: #f85149; --accent: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 20px 24px; border-bottom: 1px solid var(--border);
+  }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+  .dot.up { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.down { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main { max-width: 880px; margin: 0 auto; padding: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .card .value { font-size: 22px; font-weight: 600; margin-top: 6px; word-break: break-all; }
+  .card .value.small { font-size: 13px; font-weight: 400; }
+  footer { color: var(--muted); font-size: 12px; padding: 16px 24px; border-top: 1px solid var(--border); }
+  code { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <span id="dot" class="dot"></span>
+  <div>
+    <h1>Slash Network Status</h1>
+    <div class="sub" id="summary">connecting…</div>
+  </div>
+</header>
+<main>
+  <div class="grid">
+    <div class="card"><div class="label">Tip height</div><div class="value" id="height">—</div></div>
+    <div class="card"><div class="label">Tip hash</div><div class="value small" id="hash">—</div></div>
+    <div class="card"><div class="label">Difficulty</div><div class="value" id="diff">—</div></div>
+    <div class="card"><div class="label">Block progress</div><div class="value" id="progress">—</div></div>
+    <div class="card"><div class="label">Last block</div><div class="value" id="age">—</div></div>
+    <div class="card"><div class="label">RPC latency</div><div class="value" id="latency">—</div></div>
+  </div>
+</main>
+<footer>
+  Read-only JSON-RPC endpoint: <code>POST /rpc</code> (getTip, getDifficulty, getBlock, getBalance).
+  Source: <a href="https://github.com/aiv-tmc/slash">aiv-tmc/slash</a>.
+  Refresh: <span id="refresh">15</span>s
+</footer>
+<script>
+  // The page is static; Caddy reverse-proxies /rpc to the node's JSON-RPC
+  // endpoint. Override with ?rpc=https://host/rpc for standalone use.
+  const params = new URLSearchParams(location.search);
+  const RPC = params.get("rpc") || (location.origin + "/rpc");
+  const TARGET_BLOCK_SECS = 300;
+  let lastHeight = null, lastHeightAt = null;
+
+  async function call(method, paramsList) {
+    const start = performance.now();
+    const res = await fetch(RPC, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method, params: paramsList, id: 1 }),
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const body = await res.json();
+    if (body.error) throw new Error(body.error.message || "RPC error");
+    return { data: body.result, latency: Math.round(performance.now() - start) };
+  }
+
+  function setStatus(up, text) {
+    const dot = document.getElementById("dot");
+    dot.className = "dot " + (up ? "up" : "down");
+    document.getElementById("summary").textContent = text;
+  }
+
+  function fmtAge(seconds) {
+    if (seconds < 90) return Math.round(seconds) + "s ago";
+    if (seconds < 5400) return Math.round(seconds / 60) + "m ago";
+    return Math.round(seconds / 3600) + "h ago";
+  }
+
+  async function poll() {
+    try {
+      const [tip, diff] = await Promise.all([
+        call("getTip", []),
+        call("getDifficulty", []),
+      ]);
+      const h = tip.data.height;
+      const now = Date.now();
+      if (lastHeight !== h) { lastHeight = h; lastHeightAt = now; }
+
+      document.getElementById("height").textContent = h.toLocaleString();
+      document.getElementById("hash").textContent = tip.data.hash;
+      document.getElementById("diff").textContent = Number(diff.data).toLocaleString();
+      document.getElementById("latency").textContent = tip.latency + " ms";
+
+      if (lastHeightAt) {
+        const secsSince = (now - lastHeightAt) / 1000;
+        const pct = Math.min(100, Math.round((secsSince / TARGET_BLOCK_SECS) * 100));
+        document.getElementById("progress").textContent = pct + "%";
+        document.getElementById("age").textContent =
+          h === 0 ? "genesis" : fmtAge(secsSince) + " (height " + h.toLocaleString() + ")";
+      }
+      setStatus(true, "operational — target block time " + TARGET_BLOCK_SECS + "s");
+    } catch (e) {
+      setStatus(false, "unreachable: " + e.message);
+      document.getElementById("progress").textContent = "—";
+      document.getElementById("age").textContent = "—";
+    }
+  }
+
+  let countdown = 15;
+  setInterval(() => {
+    countdown -= 1;
+    if (countdown <= 0) { countdown = 15; poll(); }
+    document.getElementById("refresh").textContent = countdown;
+  }, 1000);
+
+  poll();
+</script>
+</body>
+</html>

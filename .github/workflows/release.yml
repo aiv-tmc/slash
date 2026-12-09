@@ -30,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@1.88.0
         with:
           components: rustfmt, clippy
@@ -46,6 +48,12 @@ jobs:
     name: build ${{ matrix.target }}
     needs: verify
     runs-on: ${{ matrix.os }}
+    env:
+      # Links aarch64-linux builds with the cross gcc; without this cargo
+      # links cross targets with the host `cc`, and the host linker
+      # rejects aarch64 objects ("Relocations in generic ELF (EM: 183)").
+      # Consulted only when the build target is aarch64-unknown-linux-gnu.
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +64,8 @@ jobs:
           - { target: aarch64-apple-darwin,      os: macos-14,       suffix: aarch64-darwin }
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@1.88.0
         with:
           targets: ${{ matrix.target }}
@@ -73,11 +83,17 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package
+        shell: bash
         run: |
           mkdir -p dist
-          BIN=target/${{ matrix.target }}/release/slash-node
-          tar -czf dist/slash-node-${{ matrix.suffix }}.tar.gz -C $(dirname $BIN) slash-node
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            BIN=target/${{ matrix.target }}/release/slash-node.exe
+          else
+            BIN=target/${{ matrix.target }}/release/slash-node
+          fi
+          tar -czf dist/slash-node-${{ matrix.suffix }}.tar.gz -C "$(dirname "$BIN")" "$(basename "$BIN")"
       - name: Checksums
+        shell: bash
         run: |
           cd dist
           sha256sum slash-node-${{ matrix.suffix }}.tar.gz > slash-node-${{ matrix.suffix }}.tar.gz.sha256
@@ -86,16 +102,57 @@ jobs:
           name: slash-${{ matrix.suffix }}
           path: dist/*
 
+  build-windows:
+    # The Windows leg builds RandomX's C core with MSVC. It stays outside
+    # the `release` gate so a Windows toolchain problem cannot hold back
+    # the Linux/macOS artifacts, and a separate job attaches the result to
+    # the published release when the build succeeds.
+    name: build x86_64-pc-windows-msvc
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: slash-release-win
+      - name: Build
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf dist/slash-node-x86_64-windows.tar.gz -C target/x86_64-pc-windows-msvc/release slash-node.exe
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum slash-node-x86_64-windows.tar.gz > slash-node-x86_64-windows.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slash-x86_64-windows
+          path: dist/*
+
   sbom:
     name: SBOM
     needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: anchore/sbom-action@v0
         with:
           format: spdx-json
           output-file: sbom.spdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-spdx
+          path: sbom.spdx.json
 
   release:
     name: publish GitHub release
@@ -103,6 +160,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -110,9 +169,7 @@ jobs:
       - name: Cosign sign (keyless)
         uses: sigstore/cosign-installer@v3
       - run: |
-          cosign sign-blob --yes \
-            --output-signature slash-release.sig \
-            dist/slash-node-x86_64-linux.tar.gz
+          cosign sign-blob --yes             --output-signature dist/slash-release.sig             dist/slash-node-x86_64-linux.tar.gz
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v1
         with:
@@ -124,8 +181,26 @@ jobs:
             dist/*.tar.gz
             dist/*.sha256
             dist/slash-release.sig
-            sbom.spdx.json
+            dist/sbom.spdx.json
           generate_release_notes: true
+          fail_on_unmatched_files: true
+
+  release-windows:
+    name: attach Windows artifacts
+    needs: [release, build-windows]
+    if: needs.build-windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: slash-x86_64-windows
+          path: dist
+      - name: Attach Windows artifacts
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.sha256
           fail_on_unmatched_files: true
 
   docker:
@@ -134,6 +209,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3

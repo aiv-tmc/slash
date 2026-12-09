@@ -1,0 +1,33 @@
+[Unit]
+Description=Slash Protocol full node
+Documentation=https://github.com/aiv-tmc/slash
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=slash
+Group=slash
+WorkingDirectory=/var/lib/slash
+EnvironmentFile=-/etc/slash/slash-node.env
+ExecStart=/usr/local/bin/slash-node --port 30333 --rpc-port 9944 $SLASH_NODE_EXTRA_ARGS
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=65536
+
+# The node writes bootstrap.json into its working directory on startup
+# when --bootstrap addresses are passed; ProtectSystem must leave that
+# directory writable.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/slash
+
+# RPC binds loopback by default. To expose read-only RPC publicly, add
+# --rpc-external and a strong --rpc-token to SLASH_NODE_EXTRA_ARGS in
+# /etc/slash/slash-node.env and put a reverse proxy in front; see
+# deploy/runbook/PUBLIC-RPC.md.
+[Install]
+WantedBy=multi-user.target

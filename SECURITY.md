@@ -36,7 +36,7 @@ We take security seriously. If you discover a vulnerability, please follow the r
 
 ## Bug Bounty
 
-Critical and High severity findings that affect the mainnet consensus or economic layer may be eligible for a bug bounty. Details are shared privately with reporters upon acknowledgment.
+Critical and High severity findings that affect the mainnet consensus or economic layer are eligible for a public bug bounty; see [docs/BUG-BOUNTY.md](docs/BUG-BOUNTY.md) for amounts, scope, and rules. The reward for a confirmed finding is set at acknowledgment.
 
 Emission-critical areas with the highest expected reward:
 

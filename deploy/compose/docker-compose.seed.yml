@@ -1,0 +1,74 @@
+# Seed-node + public-RPC + status-page stack.
+#
+# Deploy on each seed host:   docker compose -f deploy/compose/docker-compose.seed.yml up -d seed
+# Deploy on the public host:  cp deploy/compose/slash-node.env.example .env
+#                             set SLASH_RPC_TOKEN and SLASH_STATUS_DOMAIN
+#                             docker compose -f deploy/compose/docker-compose.seed.yml --profile public up -d
+#
+# The seed service is one node per host; the three seeds form the
+# compiled-in bootstrap set (seed1..3.slash-protocol.org).
+
+name: slash
+
+services:
+  seed:
+    image: ghcr.io/aiv-tmc/slash:1.0.0
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "30333:30333"
+    volumes:
+      - seed-data:/home/slash/.slash
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - -X
+        - POST
+        - -H
+        - Content-Type: application/json
+        - -d
+        - '{"jsonrpc":"2.0","method":"getTip","params":[],"id":1}'
+        - http://localhost:9944/
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  rpc:
+    profiles: ["public"]
+    image: ghcr.io/aiv-tmc/slash:1.0.0
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      seed:
+        condition: service_healthy
+    command:
+      - --rpc-external
+      - --rpc-token
+      - ${SLASH_RPC_TOKEN:?set SLASH_RPC_TOKEN in .env (see slash-node.env.example)}
+    # Published on localhost only; Caddy is the public entry point.
+    ports:
+      - "127.0.0.1:9944:9944"
+    volumes:
+      - rpc-data:/home/slash/.slash
+
+  status:
+    profiles: ["public"]
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - rpc
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SLASH_STATUS_DOMAIN: ${SLASH_STATUS_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../status:/srv/status:ro
+
+volumes:
+  seed-data:
+  rpc-data:

@@ -149,6 +149,14 @@ path = "tests/wire_format_tests/main.rs"
 name = "slash-node"
 path = "src/main.rs"
 
+# Testnet faucet. It reuses the shared transaction builders from the
+# public fixture API, so it builds only with the test-utils feature and
+# stays out of production release builds.
+[[bin]]
+name = "slash-faucet"
+path = "src/bin/slash-faucet/main.rs"
+required-features = ["test-utils"]
+
 [[bench]]
 name = "benchmarks"
 harness = false
