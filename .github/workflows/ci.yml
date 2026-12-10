@@ -219,7 +219,7 @@ jobs:
           shared-key: slash-audit
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny
+          tool: cargo-deny@0.15.1
       - name: Advisory gate (critical severity only)
         # Non-critical advisories stay reportable without blocking the
         # pipeline; deny.toml sets severity-threshold = "critical".
