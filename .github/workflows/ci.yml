@@ -208,20 +208,36 @@ jobs:
           path: lcov.info
           retention-days: 14
 
+
   supply-chain:
     name: audit + deny
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v5
+
       - uses: dtolnay/rust-toolchain@1.88.0
+
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: slash-audit
-      - uses: taiki-e/install-action@v2
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny@0.22.3
-      - name: Advisory gate (critical severity only)
-        # Non-critical advisories stay reportable without blocking the
-        # pipeline; deny.toml sets severity-threshold = "critical".
+          tool: cargo-deny@0.18.6
+
+      - name: Verify cargo-deny version
+        run: |
+          cargo deny --version
+          which -a cargo-deny || true
+
+      - name: Refresh advisory database
+        run: |
+          rm -rf "$CARGO_HOME/advisory-db"
+
+      - name: Advisory audit
         run: cargo deny check advisories
-      - run: cargo deny check
+
+      - name: Full dependency audit
+        run: cargo deny check
