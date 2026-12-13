@@ -7,9 +7,6 @@ feature-depth = 1
 [advisories]
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
-# Only critical-severity advisories fail CI; lower severities are
-# filtered out instead of blocking every pipeline run.
-severity-threshold = "critical"
 yanked = "warn"
 
 # Same audited-ignore set as .cargo/audit.toml (see the comment there);
