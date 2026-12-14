@@ -19,7 +19,7 @@ impl Node {
     ) -> anyhow::Result<()> {
         use request_response::Event;
         match event {
-            Event::Message { peer, message } => match message {
+            Event::Message { peer, message, .. } => match message {
                 request_response::Message::Request {
                     request, channel, ..
                 } => {

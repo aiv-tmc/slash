@@ -1,0 +1,82 @@
+
+# Rust / Cargo
+/target/
+/debug/
+/release/
+**/*.rs.bk
+Cargo.lock.bak
+
+# Build artifacts
+*.rlib
+*.rmeta
+*.d
+*.o
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+private/
+
+# Local databases and runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+/data/
+/storage/
+/node-data/
+
+# Logs
+*.log
+logs/
+
+# Linux
+*~
+.Trash-*
+.directory
+.nfs*
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*.iml
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+
+# Coverage and profiling
+/tarpaulin-report.html
+/coverage/
+*.profraw
+*.profdata
+
+# Documentation build
+/book/
+

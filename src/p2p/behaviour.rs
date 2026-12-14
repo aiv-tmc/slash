@@ -40,9 +40,9 @@ pub(crate) struct Behaviour {
 pub(crate) enum BehaviourEvent {
     Gossipsub(gossipsub::Event),
     Mdns(mdns::Event),
-    Identify(identify::Event),
+    Identify(Box<identify::Event>),
     ReqResp(request_response::Event<super::wire::Req, super::wire::Resp>),
-    Kademlia(kad::Event),
+    Kademlia(Box<kad::Event>),
 }
 
 impl From<gossipsub::Event> for BehaviourEvent {
@@ -57,7 +57,7 @@ impl From<mdns::Event> for BehaviourEvent {
 }
 impl From<identify::Event> for BehaviourEvent {
     fn from(e: identify::Event) -> Self {
-        Self::Identify(e)
+        Self::Identify(Box::new(e))
     }
 }
 impl From<request_response::Event<super::wire::Req, super::wire::Resp>> for BehaviourEvent {
@@ -67,6 +67,6 @@ impl From<request_response::Event<super::wire::Req, super::wire::Resp>> for Beha
 }
 impl From<kad::Event> for BehaviourEvent {
     fn from(e: kad::Event) -> Self {
-        Self::Kademlia(e)
+        Self::Kademlia(Box::new(e))
     }
 }

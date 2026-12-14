@@ -37,8 +37,8 @@ impl Node {
         match event {
             SwarmEvent::Behaviour(BehaviourEvent::Gossipsub(ev)) => self.handle_gossipsub(ev).await,
             SwarmEvent::Behaviour(BehaviourEvent::Mdns(ev)) => self.handle_mdns(ev).await,
-            SwarmEvent::Behaviour(BehaviourEvent::Identify(ev)) => self.handle_identify(ev).await,
-            SwarmEvent::Behaviour(BehaviourEvent::Kademlia(ev)) => self.handle_kademlia(ev).await,
+            SwarmEvent::Behaviour(BehaviourEvent::Identify(ev)) => self.handle_identify(*ev).await,
+            SwarmEvent::Behaviour(BehaviourEvent::Kademlia(ev)) => self.handle_kademlia(*ev).await,
             SwarmEvent::Behaviour(BehaviourEvent::ReqResp(ev)) => self.handle_req_resp(ev).await,
             SwarmEvent::IncomingConnection { send_back_addr, .. } => {
                 self.on_incoming_connection(send_back_addr);

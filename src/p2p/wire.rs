@@ -82,7 +82,6 @@ where
     Ok(())
 }
 
-#[async_trait::async_trait]
 impl request_response::Codec for BincodeCodec {
     type Protocol = SlashProtocol;
     type Request = Req;
